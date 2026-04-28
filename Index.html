@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <title>RPSC SI Global Quiz Portal</title>
+    <script src="https://quiz-3f116-default-rtdb.firebaseio.com/"></script>
+    <script src="https://quiz-3f116-default-rtdb.firebaseio.com/"></script>
+    <style>
+        :root { --primary: #2c3e50; --secondary: #3498db; --bg: #f4f7f6; }
+        body { font-family: 'Arial', sans-serif; background: var(--bg); padding: 20px; display: flex; justify-content: center; }
+        .container { background: white; padding: 30px; border-radius: 12px; width: 100%; max-width: 800px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        .hidden { display: none !important; }
+        #timer { position: sticky; top: 0; background: #e74c3c; color: white; padding: 10px; text-align: center; font-size: 24px; font-weight: bold; z-index: 100; border-radius: 5px; }
+        .q-box { border: 1px solid #eee; padding: 15px; margin: 15px 0; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
+        th { background: var(--primary); color: white; }
+        #admin-trigger { position: fixed; bottom: 10px; right: 10px; color: #ccc; cursor: pointer; }
+        button { width: 100%; padding: 15px; background: var(--secondary); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; }
+        input { width: 100%; padding: 12px; margin-bottom: 20px; box-sizing: border-box; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div id="login-view">
+        <h1>RPSC SI Quiz Portal</h1>
+        <p>Enter your name to start the 20-minute exam.</p>
+        <input type="text" id="student-name" placeholder="Full Name">
+        <button onclick="startQuiz()">Start Test</button>
+    </div>
+
+    <div id="quiz-view" class="hidden">
+        <div id="timer">20:00</div>
+        <div id="question-list"></div>
+        <button onclick="submitQuiz()">Submit Answers</button>
+    </div>
+
+    <div id="result-view" class="hidden">
+        <h2>Submission Successful</h2>
+        <p>Your results have been saved to the central database.</p>
+    </div>
+
+    <div id="admin-view" class="hidden">
+        <h2>Master Results (All Devices)</h2>
+        <table id="results-table">
+            <thead>
+                <tr>
+                    <th>Student Name</th>
+                    <th>Correct</th>
+                    <th>Score %</th>
+                    <th>Time</th>
+                </tr>
+            </thead>
+            <tbody id="admin-rows"></tbody>
+        </table>
+        <button onclick="location.reload()" style="margin-top:20px; background:#666;">Exit Admin</button>
+    </div>
+</div>
+
+<div id="admin-trigger" onclick="loginAdmin()">Admin</div>
+
+<script>
+    // PASTE YOUR FIREBASE CONFIG HERE
+    const firebaseConfig = {
+        apiKey: "YOUR_API_KEY",
+        authDomain: "YOUR_PROJECT.firebaseapp.com",
+        databaseURL: "https://YOUR_PROJECT.firebaseio.com",
+        projectId: "YOUR_PROJECT_ID",
+        storageBucket: "YOUR_PROJECT.appspot.com",
+        messagingSenderId: "YOUR_ID",
+        appId: "YOUR_APP_ID"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+
+    const questions = [
+        { q: "वर्तनी की दृष्टि से शुद्ध शब्द हैः", a: "शुश्रूषा", o: ["शुश्रूषा", "सुश्रूषा", "सुश्रुषा", "शुश्रुषा"] },
+        { q: "इनमें से किस शब्द में 'बे' उपसर्ग नहीं है?", a: "बेचान", o: ["बेचारा", "बेचान", "बेईमान", "बेवकूफ"] },
+        // ... (Include other questions here)
+    ];
+
+    let timer;
+    let timeLeft = 20 * 60;
+
+    function startQuiz() {
+        const name = document.getElementById('student-name').value;
+        if(!name) return alert("Enter Name");
+        sessionStorage.setItem('sName', name);
+        document.getElementById('login-view').classList.add('hidden');
+        document.getElementById('quiz-view').classList.remove('hidden');
+        renderQuestions();
+        timer = setInterval(updateTimer, 1000);
+    }
+
+    function renderQuestions() {
+        const container = document.getElementById('question-list');
+        questions.forEach((q, i) => {
+            container.innerHTML += `<div class="q-box"><p>${i+1}. ${q.q}</p>${q.o.map(opt => `<label style="display:block"><input type="radio" name="q${i}" value="${opt}"> ${opt}</label>`).join('')}</div>`;
+        });
+    }
+
+    function updateTimer() {
+        timeLeft--;
+        let m = Math.floor(timeLeft/60), s = timeLeft%60;
+        document.getElementById('timer').innerText = `${m}:${s<10?'0':''}${s}`;
+        if(timeLeft <= 0) submitQuiz();
+    }
+
+    function submitQuiz() {
+        clearInterval(timer);
+        let correct = 0;
+        questions.forEach((q, i) => {
+            const sel = document.querySelector(`input[name="q${i}"]:checked`);
+            if(sel && sel.value === q.a) correct++;
+        });
+
+        const score = Math.round((correct/questions.length)*100);
+        const data = {
+            name: sessionStorage.getItem('sName'),
+            correct: correct,
+            percent: score,
+            time: new Date().toLocaleString()
+        };
+
+        // WRITE TO CLOUD DATABASE
+        database.ref('results').push(data).then(() => {
+            document.getElementById('quiz-view').classList.add('hidden');
+            document.getElementById('result-view').classList.remove('hidden');
+        });
+    }
+
+    function loginAdmin() {
+        if(prompt("Admin Password:") === "admin123") {
+            document.getElementById('login-view').classList.add('hidden');
+            document.getElementById('admin-view').classList.remove('hidden');
+            
+            // READ FROM CLOUD DATABASE
+            database.ref('results').on('value', (snapshot) => {
+                const rows = document.getElementById('admin-rows');
+                rows.innerHTML = "";
+                snapshot.forEach((child) => {
+                    const val = child.val();
+                    rows.innerHTML += `<tr><td>${val.name}</td><td>${val.correct}</td><td>${val.percent}%</td><td>${val.time}</td></tr>`;
+                });
+            });
+        }
+    }
+</script>
+</body>
+</html>
+<meta charset="UTF-8">
